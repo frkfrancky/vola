@@ -21,11 +21,15 @@ export async function sendMail({ to, subject, text, html }: { to: string; subjec
     secure: Number(process.env.SMTP_PORT || 465) === 465,
     auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
   });
-  await transporter.sendMail({
+  const info = await transporter.sendMail({
     from: process.env.MAIL_FROM || `Vola <${process.env.SMTP_USER}>`,
     to,
     subject,
     text,
     html,
   });
+  if (info.rejected.length > 0) {
+    throw new Error(`Le serveur SMTP a refusé le destinataire : ${info.response}`);
+  }
+  console.log(`[mail] envoyé (${info.messageId}) : ${info.response}`);
 }

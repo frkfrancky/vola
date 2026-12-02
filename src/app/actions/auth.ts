@@ -80,11 +80,12 @@ export async function logout() {
 
 export async function requestPasswordReset(_: FormState, formData: FormData): Promise<FormState> {
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
-  const done = { success: "Si un compte existe avec cette adresse, un e-mail avec un lien vient de t'être envoyé." };
+  const done = { success: "C'est envoyé ! Regarde ta boîte mail (et les spams) : le lien est valable 1 heure." };
 
   const db = getDb();
   const [user] = await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.email, email));
-  if (!user) return done;
+  // L'inscription révèle déjà si une adresse a un compte : le dire ici n'ouvre pas de nouvelle fuite.
+  if (!user) return { error: "Aucun compte n'existe avec cette adresse." };
 
   // Évite d'envoyer plusieurs e-mails d'affilée.
   const [recent] = await db
@@ -97,7 +98,13 @@ export async function requestPasswordReset(_: FormState, formData: FormData): Pr
         gt(passwordResetTokens.expiresAt, new Date(Date.now() + RESET_TOKEN_TTL_MS - RESET_RESEND_DELAY_MS)),
       ),
     );
-  if (recent) return done;
+  if (recent) {
+    const waitMs = recent.expiresAt.getTime() - RESET_TOKEN_TTL_MS + RESET_RESEND_DELAY_MS - Date.now();
+    const waitMin = Math.max(1, Math.ceil(waitMs / 60_000));
+    return {
+      error: `Un e-mail vient déjà d'être envoyé à cette adresse. Regarde tes spams, ou réessaie dans ${waitMin} minute${waitMin > 1 ? "s" : ""}.`,
+    };
+  }
 
   const token = randomBytes(32).toString("base64url");
   await db.insert(passwordResetTokens).values({
